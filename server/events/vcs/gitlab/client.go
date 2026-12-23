@@ -490,6 +490,20 @@ func (g *Client) PullIsMergeable(logger logging.SimpleLogging, repo models.Repo,
 			BlockingStatuses: blockingStatuses,
 		}
 	}
+	if res.IsMergeable && project.OnlyAllowMergeIfPipelineSucceeds &&
+		mr.HeadPipeline != nil && mr.HeadPipeline.Status == "failed" && len(statuses) == 0 {
+		// A pipeline that failed on a CI configuration error has no jobs, and
+		// GitLab rejects every commit status for it, so the status list is
+		// empty and nothing above blocks. GitLab itself refuses to merge such
+		// an MR (detailed_merge_status: ci_must_pass), so block here as well.
+		// A pipeline that failed only because of a commit status (e.g. a
+		// failed atlantis/apply status with all jobs green, see #3999) has
+		// statuses and is not affected.
+		res = models.MergeableStatus{
+			IsMergeable: false,
+			Reason:      "Head pipeline failed with no commit statuses (possible CI configuration error)",
+		}
+	}
 	if res.IsMergeable {
 		logger.Debug("Merge request is mergeable")
 	} else {

@@ -1384,6 +1384,7 @@ func TestClient_PullIsMergeable_MultipleStatuses(t *testing.T) {
 
 	mergeableMRData := mustReadFile(t, "testdata/pipeline-success.json")
 	approvalsBlockedMRData := mustReadFile(t, "testdata/pipeline-remaining-approvals.json")
+	failedPipelineMRData := mustReadFile(t, "testdata/detailed-merge-status-ci-must-pass-pipeline-failed.json")
 
 	type testStatus struct {
 		Name     string
@@ -1727,6 +1728,45 @@ func TestClient_PullIsMergeable_MultipleStatuses(t *testing.T) {
 			},
 			expState: models.MergeableStatus{
 				IsMergeable: true,
+			},
+		},
+		{
+			// A pipeline that failed on a CI configuration error has no jobs
+			// and GitLab rejects commit statuses for it, so the status list
+			// is empty. That must still block (see #7312).
+			description:   "failed head pipeline with no commit statuses blocks",
+			vcsStatusName: vcsStatusName,
+			mrData:        failedPipelineMRData,
+			statuses:      []testStatus{},
+			expState: models.MergeableStatus{
+				IsMergeable: false,
+				Reason:      "Head pipeline failed with no commit statuses (possible CI configuration error)",
+			},
+		},
+		{
+			// #3999: pipeline failed only because of a commit status, jobs
+			// green. Statuses are present, so this stays mergeable.
+			description:   "failed head pipeline with only a failed apply status stays mergeable",
+			vcsStatusName: vcsStatusName,
+			mrData:        failedPipelineMRData,
+			statuses: []testStatus{
+				{Name: fmt.Sprintf("%s/apply", vcsStatusName), Status: "failed"},
+			},
+			expState: models.MergeableStatus{
+				IsMergeable: true,
+			},
+		},
+		{
+			description:   "failed head pipeline with a failed external status blocks via that status",
+			vcsStatusName: vcsStatusName,
+			mrData:        failedPipelineMRData,
+			statuses: []testStatus{
+				{Name: "ci/external-pipeline", Status: "failed"},
+			},
+			expState: models.MergeableStatus{
+				IsMergeable:      false,
+				Reason:           "Pipeline ci/external-pipeline has status failed",
+				BlockingStatuses: []string{"ci/external-pipeline"},
 			},
 		},
 	}
